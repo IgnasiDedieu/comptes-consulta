@@ -167,6 +167,7 @@ const DEFAULTS={
       parella:{nom:'Parella',preu:85,ella:47,centre:38}
     },
     preuPrivat:65,
+    lloguerPrivat:13.6,
     seriePacient:'F',
     serieCentre:'C',
     nomApp:'',
@@ -421,7 +422,7 @@ function viewVisites(origen){
   const ed=editId?S.visits.find(v=>v.id===editId):null;
   const t=S.settings.tipus;
   const def=ed||{data:curMonth===ym(today())?today():curMonth+'-01',pacient:'',tipus:'individual',estat:'feta',
-    preu:isC?t.individual.preu:S.settings.preuPrivat,ella:isC?t.individual.ella:S.settings.preuPrivat,centre:isC?t.individual.centre:0,primera:false,pagat:false,metode:'',nota:''};
+    preu:isC?t.individual.preu:S.settings.preuPrivat,ella:isC?t.individual.ella:r2(S.settings.preuPrivat-S.settings.lloguerPrivat),centre:isC?t.individual.centre:0,lloguer:isC?0:S.settings.lloguerPrivat,primera:false,pagat:false,metode:'',nota:''};
   const locked=ed&&ed.facturaId;
   const cob=list.filter(cobrable);
   const tot=k=>r2(cob.reduce((s,v)=>s+(+v[k]||0),0));
@@ -434,7 +435,7 @@ function viewVisites(origen){
 
   $('#main').innerHTML=`
   <div class="head"><div><h1>${isC?'Visites '+esc(CN()):'Pacients privats'}</h1>
-    <p>${isC?'Cada visita es reparteix entre '+esc(PN())+' i '+esc(elC())+' segons el tipus.':'Visites fora del centre. Tot l’import és per a '+esc(PN())+'.'}</p></div>
+    <p>${isC?'Cada visita es reparteix entre '+esc(PN())+' i '+esc(elC())+' segons el tipus.':'Visites fora del centre. Del preu es resta el lloguer del despatx i la resta és per a '+esc(PN())+'.'}</p></div>
     <div class="row" style="align-items:end">${monthInput()}<button class="btn" id="xlsx-mes">Exporta el mes a Excel</button></div></div>
 
   <div class="kpis">
@@ -443,7 +444,8 @@ function viewVisites(origen){
     <div class="kpi"><div class="l">Cobrat</div><div class="v" style="color:var(--ok)">${eur(pagat)}</div></div>
     <div class="kpi"><div class="l">Pendent de cobrar</div><div class="v" style="color:${pend>0?'var(--warn)':'inherit'}">${eur(pend)}</div></div>
     ${isC?`<div class="kpi main"><div class="l">Per a ${esc(PN())}</div><div class="v">${eur(tot('ella'))}</div></div>
-    <div class="kpi"><div class="l">Per ${esc(alC())}</div><div class="v">${eur(tot('centre'))}</div></div>`:''}
+    <div class="kpi"><div class="l">Per ${esc(alC())}</div><div class="v">${eur(tot('centre'))}</div></div>`:`<div class="kpi"><div class="l">Lloguer despatx</div><div class="v">${eur(tot('lloguer'))}</div></div>
+    <div class="kpi main"><div class="l">Net per a ${esc(PN())}</div><div class="v">${eur(tot('ella'))}</div></div>`}
   </div>
 
   <form class="panel" id="vform" autocomplete="off">
@@ -455,28 +457,29 @@ function viewVisites(origen){
       ${isC?`<label>Tipus de visita<select id="f-tipus" ${locked?'disabled':''}>${Object.entries(t).map(([k,o])=>`<option value="${k}" ${def.tipus===k?'selected':''}>${esc(o.nom)}</option>`).join('')}</select></label>`:''}
       ${isC?`<label class="check"><input type="checkbox" id="f-primera" ${def.primera?'checked':''} ${locked?'disabled':''}> Primera visita</label>`:''}
       <label>Estat<select id="f-estat" ${locked?'disabled':''}>${Object.entries(ESTATS).map(([k,n])=>`<option value="${k}" ${def.estat===k?'selected':''}>${n}${COBRA[k]?'':' (no es cobra)'}</option>`).join('')}</select></label>
-      ${isC?'':`<label>Preu (€)<input type="number" step="0.01" min="0" id="f-preu" value="${def.preu}" ${locked?'disabled':''}></label>`}
+      ${isC?'':`<label>Preu (€)<input type="number" step="0.01" min="0" inputmode="decimal" id="f-preu" value="${def.preu}" ${locked?'disabled':''}></label>
+      <label>Lloguer despatx (€)<input type="number" step="0.01" min="0" inputmode="decimal" id="f-lloguer" value="${def.lloguer??0}" ${locked?'disabled':''}></label>`}
       <label>Forma de pagament<select id="f-metode"><option value="">—</option>${Object.entries(METODES).map(([k,n])=>`<option value="${k}" ${def.metode===k?'selected':''}>${n}</option>`).join('')}</select></label>
       <label class="check"><input type="checkbox" id="f-pagat" ${def.pagat?'checked':''}> Pagada</label>
     </div>
     <div class="formfoot">
-      ${isC?`<div class="pricebar"><span class="cap">Preu de la visita</span><div class="ro" id="f-preuv" aria-live="polite"></div>${locked?'':'<button type="button" class="btn sm" id="f-modpreu">Modificar preu</button>'}</div>`:'<span></span>'}
+      ${isC?`<div class="pricebar"><span class="cap">Preu de la visita</span><div class="ro" id="f-preuv" aria-live="polite"></div>${locked?'':'<button type="button" class="btn sm" id="f-modpreu">Modificar preu</button>'}</div>`:`<div class="pricebar"><span class="cap">Net per a ${esc(PN())}</span><div class="ro" id="f-netv" aria-live="polite"></div></div>`}
       <div class="row">${ed?'<button type="button" class="btn" id="f-cancel">Cancel·la l’edició</button>':''}<button class="btn pri">${ed?'Desa els canvis':'Afegeix la visita'}</button></div>
     </div>
   </form>
 
   <section>
     <h2>${cap(mesNom(curMonth))}</h2>
-    ${list.length?`<div class="tbl"><table><thead><tr><th>Data</th><th>Pacient</th>${isC?'<th>Tipus</th>':''}<th>Estat</th><th class="n">Preu</th>${isC?'<th class="n">'+esc(PN())+'</th><th class="n">'+esc(CN())+'</th>':''}<th>Pagament</th><th>Factura</th><th></th></tr></thead><tbody>
+    ${list.length?`<div class="tbl"><table><thead><tr><th>Data</th><th>Pacient</th>${isC?'<th>Tipus</th>':''}<th>Estat</th><th class="n">Preu</th>${isC?'<th class="n">'+esc(PN())+'</th><th class="n">'+esc(CN())+'</th>':'<th class="n">Lloguer</th><th class="n">Net</th>'}<th>Pagament</th><th>Factura</th><th></th></tr></thead><tbody>
     ${list.map(v=>`<tr>
       <td>${dmy(v.data)}</td><td>${esc(v.pacient)}</td>${isC?`<td>${esc(tipusTxt(v))}</td>`:''}
       <td>${v.estat==='feta'?'<span class="muted">Realitzada</span>':`<span class="pill ${cobrable(v)?'p-warn':'p-mut'}">${ESTATS[v.estat]}</span>`}</td>
-      <td class="n">${v.manual?'<span class="pill p-warn" title="Preu modificat a mà" style="font-size:10px;padding:1px 6px">manual</span> ':''}${eur(v.preu)}</td>${isC?`<td class="n">${eur(v.ella)}</td><td class="n">${eur(v.centre)}</td>`:''}
+      <td class="n">${v.manual?'<span class="pill p-warn" title="Preu modificat a mà" style="font-size:10px;padding:1px 6px">manual</span> ':''}${eur(v.preu)}</td>${isC?`<td class="n">${eur(v.ella)}</td><td class="n">${eur(v.centre)}</td>`:`<td class="n">${eur(v.lloguer)}</td><td class="n">${eur(v.ella)}</td>`}
       <td>${cobrable(v)?`<button class="pill ${v.pagat?'p-ok':'p-bad'}" data-pay="${v.id}" title="Canvia l'estat del pagament">${v.pagat?'Pagada':'Pendent'}</button> <span class="muted">${METODES[v.metode]||''}</span>`:'<span class="muted">—</span>'}</td>
       <td>${v.facturaId?esc(invNum(v.facturaId)):'<span class="muted">—</span>'}</td>
       <td><div class="row"><button class="btn sm" data-edit="${v.id}">Edita</button>${v.facturaId?'':`<button class="btn sm danger" data-del="${v.id}">Esborra</button>`}</div></td>
     </tr>`).join('')}
-    </tbody><tfoot><tr><td colspan="${isC?4:3}">Total cobrable</td><td class="n">${eur(tot('preu'))}</td>${isC?`<td class="n">${eur(tot('ella'))}</td><td class="n">${eur(tot('centre'))}</td>`:''}<td colspan="3"></td></tr></tfoot></table></div>`
+    </tbody><tfoot><tr><td colspan="${isC?4:3}">Total cobrable</td><td class="n">${eur(tot('preu'))}</td>${isC?`<td class="n">${eur(tot('ella'))}</td><td class="n">${eur(tot('centre'))}</td>`:`<td class="n">${eur(tot('lloguer'))}</td><td class="n">${eur(tot('ella'))}</td>`}<td colspan="3"></td></tr></tfoot></table></div>`
     :`<div class="panel empty">Encara no hi ha visites a ${mesNom(curMonth)}. Afegeix-ne una amb el formulari de dalt.${S.visits.length?'':'<div style="margin-top:10px"><button class="btn" id="sample">Carrega dades d’exemple per provar l’app</button></div>'}</div>`}
   </section>
 
@@ -531,19 +534,30 @@ function viewVisites(origen){
       document.body.appendChild(bg); q('#mp-preu').focus(); q('#mp-preu').select();
     });
   } }
-  else if(!locked) $('#f-estat').addEventListener('change',()=>{
-    if($('#f-estat').value==='cancelada') $('#f-preu').value=0;
-    else if(+$('#f-preu').value===0) $('#f-preu').value=S.settings.preuPrivat;
-  });
+  else {
+    const showNet=()=>{const pr=r2($('#f-preu').value),ll=r2($('#f-lloguer').value),n=r2(pr-ll);
+      $('#f-netv').innerHTML=`${eur(n)} <small>· preu ${eur(pr)} − lloguer ${eur(ll)}</small>`+(n<0?' <span class="pill p-bad">El lloguer supera el preu</span>':'');};
+    showNet();
+    if(!locked){
+      $('#f-preu').addEventListener('input',showNet); $('#f-lloguer').addEventListener('input',showNet);
+      $('#f-estat').addEventListener('change',()=>{
+        if($('#f-estat').value==='cancelada'){ $('#f-preu').value=0; $('#f-lloguer').value=0; }
+        else if(+$('#f-preu').value===0){ $('#f-preu').value=S.settings.preuPrivat; $('#f-lloguer').value=S.settings.lloguerPrivat; }
+        showNet();
+      });
+    }
+  }
   $('#f-pagat').addEventListener('change',()=>{ if($('#f-pagat').checked&&!$('#f-metode').value) $('#f-metode').focus(); });
   $('#f-cancel')?.addEventListener('click',()=>{editId=null;route()});
   $('#xlsx-mes').addEventListener('click',()=>exportXlsx(S.visits.filter(v=>v.origen===origen&&ym(v.data)===curMonth),`visites-${isC?'centre':'privats'}-${curMonth}.xlsx`,isC?CN()+' '+curMonth:'Privats '+curMonth));
   f.addEventListener('submit',e=>{
     e.preventDefault();
     if(locked){ ed.pagat=$('#f-pagat').checked; ed.metode=$('#f-metode').value; save(); editId=null; toast('Pagament actualitzat'); route(); return; }
-    const c=isC?cPrice():(()=>{const pr=r2($('#f-preu').value);return {preu:pr,ella:pr,centre:0}})();
+    const c=isC?cPrice():(()=>{const pr=r2($('#f-preu').value),ll=r2($('#f-lloguer').value);return {preu:pr,lloguer:ll,ella:r2(pr-ll),centre:0}})();
+    if(!isC&&(c.preu<0||c.lloguer<0)){toast('Cap import pot ser negatiu');return}
+    if(!isC&&c.lloguer>c.preu){toast('El lloguer del despatx no pot ser més gran que el preu');return}
     const v={id:ed?ed.id:uid(),origen,data:$('#f-data').value,pacient:$('#f-pacient').value.trim(),tipus:isC?$('#f-tipus').value:'privat',primera:isC&&$('#f-primera').checked,
-      estat:$('#f-estat').value,preu:c.preu,ella:c.ella,centre:c.centre,manual:isC&&!!override,
+      estat:$('#f-estat').value,preu:c.preu,ella:c.ella,centre:c.centre,...(isC?{}:{lloguer:c.lloguer}),manual:isC&&!!override,
       pagat:$('#f-pagat').checked,metode:$('#f-metode').value,facturaId:ed?.facturaId||null};
     if(!v.pacient||!v.data){toast('Cal la data i el nom del pacient');return}
     const commit=()=>{ if(ed) Object.assign(ed,v); else S.visits.push(v);
@@ -682,7 +696,7 @@ function viewResum(){
   cv.forEach(v=>{const o=(g[v.pacient]??={n:0,total:0,pagat:0,centre:0,ella:0});o.n++;o.total+=v.preu;o.ella+=v.ella;o.centre+=v.centre;if(v.pagat)o.pagat+=v.preu;});
   const ks=Object.keys(g).sort((a,b)=>a.localeCompare(b,'ca'));
   const sum=k=>r2(ks.reduce((s,p)=>s+g[p][k],0));
-  const priv=r2(pv.reduce((s,v)=>s+v.preu,0));
+  const privBrut=r2(pv.reduce((s,v)=>s+v.preu,0)), privLl=r2(pv.reduce((s,v)=>s+(+v.lloguer||0),0)), priv=r2(pv.reduce((s,v)=>s+v.ella,0));
   const metodes={};cv.concat(pv).filter(v=>v.pagat).forEach(v=>{const k=v.metode||'';metodes[k]=(metodes[k]||0)+v.preu});
   const rb=rebudesDe(curMonth); const rbTot=r2(rb.reduce((s,r)=>s+r.import,0)); const rbPag=rb.length&&rb.every(r=>r.pagada);
   const pend=r2(sum('total')-sum('pagat'));
@@ -692,7 +706,7 @@ function viewResum(){
     <div class="kpi main"><div class="l">Benefici ${esc(PN())} (${esc(CN())})</div><div class="v">${eur(sum('ella'))}</div></div>
     <div class="kpi"><div class="l">A pagar ${esc(alC())}</div><div class="v">${eur(sum('centre'))}</div><div class="s">${!rb.length?'<span class="pill p-mut">Sense factura '+esc(delC())+'</span>':rbPag?'<span class="pill p-ok">Factura pagada</span>':'<span class="pill p-warn">Factura pendent de pagar</span>'}</div></div>
     <div class="kpi"><div class="l">Total pagat pels pacients</div><div class="v">${eur(sum('pagat'))}</div><div class="s">de ${eur(sum('total'))}${pend>0?` · falten ${eur(pend)}`:''}</div></div>
-    <div class="kpi"><div class="l">Ingressos privats</div><div class="v">${eur(priv)}</div><div class="s">${pv.length} visites</div></div>
+    <div class="kpi"><div class="l">Ingressos privats (nets)</div><div class="v">${eur(priv)}</div><div class="s">${pv.length} visites · ${eur(privBrut)} − lloguer ${eur(privLl)}</div></div>
     <div class="kpi"><div class="l">Total per a ${esc(PN())}</div><div class="v">${eur(sum('ella')+priv)}</div><div class="s">${esc(CN())} + privats, abans d'impostos</div></div>
   </div>
   ${ks.length?`<div class="tbl"><table><thead><tr><th>Pacient</th><th class="n">Visites</th><th class="n">Total</th><th class="n">Pagat</th><th class="n">Pendent</th><th class="n">${esc(CN())}</th><th class="n">${esc(PN())}</th></tr></thead><tbody>
@@ -866,6 +880,7 @@ function viewConfig(){
     </tbody></table></div>
     <div class="grid" style="margin-top:12px">
       <label>Preu habitual privat (€)<input type="number" step="1" min="0" id="c-pp" value="${s.preuPrivat}"></label>
+      <label>Lloguer despatx per visita privada (€)<input type="number" step="0.01" min="0" inputmode="decimal" id="c-ll" value="${s.lloguerPrivat}"></label>
       <label>Prefix sèrie factures<input id="c-sp" value="${esc(s.seriePacient)}" maxlength="4"></label>
     </div>
     <h2 style="margin-top:20px">Dades de la professional (emissora)</h2>
@@ -948,7 +963,7 @@ function viewConfig(){
       if(Math.abs(o.ella+o.centre-o.preu)>0.009){toast(`${o.nom}: la part de ${PN()} i la part ${delC()} han de sumar el preu`);return}
       s.tipus[k]=o;
     }
-    s.preuPrivat=r2($('#c-pp').value);
+    s.preuPrivat=r2($('#c-pp').value); s.lloguerPrivat=r2($('#c-ll').value);
     s.seriePacient=$('#c-sp').value.trim()||'F';
     s.nomApp=$('#p-app').value.trim(); s.nomCentreApp=$('#ce-app').value.trim();
     Object.assign(p,{nom:$('#p-nom').value.trim(),nif:$('#p-nif').value.trim(),colegiat:$('#p-col').value.trim(),adreca:$('#p-adr').value.trim(),email:$('#p-em').value.trim(),tel:$('#p-tel').value.trim()});
@@ -976,8 +991,8 @@ function viewConfig(){
 function loadSample(){
   const t=S.settings.tipus; const m=curMonth; const [y,mm]=m.split('-').map(Number);
   const pm=mm===1?`${y-1}-12`:`${y}-${String(mm-1).padStart(2,'0')}`;
-  const mk=(d,p,tp,est,pag,met,orig='centre')=>{const pr=tp==='primera';if(pr)tp='individual';const o=orig==='centre'?t[tp]:{preu:S.settings.preuPrivat,ella:S.settings.preuPrivat,centre:0};const c=COBRA[est];
-    return {id:uid(),origen:orig,data:d,pacient:p,tipus:orig==='centre'?tp:'privat',primera:pr,estat:est,preu:c?o.preu:0,ella:c?o.ella:0,centre:c?o.centre:0,pagat:c&&pag,metode:c&&pag?met:'',facturaId:null}};
+  const mk=(d,p,tp,est,pag,met,orig='centre')=>{const pr=tp==='primera';if(pr)tp='individual';const o=orig==='centre'?t[tp]:{preu:S.settings.preuPrivat,ella:r2(S.settings.preuPrivat-S.settings.lloguerPrivat),centre:0,lloguer:S.settings.lloguerPrivat};const c=COBRA[est];
+    return {id:uid(),origen:orig,data:d,pacient:p,tipus:orig==='centre'?tp:'privat',primera:pr,estat:est,preu:c?o.preu:0,ella:c?o.ella:0,centre:c?o.centre:0,...(orig==='centre'?{}:{lloguer:c?o.lloguer:0}),pagat:c&&pag,metode:c&&pag?met:'',facturaId:null}};
   S.visits.push(
     mk(pm+'-07','Exemple · Marta R.','primera','feta',true,'bizum'),
     mk(pm+'-14','Exemple · Marta R.','individual','feta',true,'bizum'),
@@ -1038,23 +1053,23 @@ const xe=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 function exportXlsx(visits,fname,sheetName){
   const vs=[...visits].sort((a,b)=>a.data.localeCompare(b.data)||a.pacient.localeCompare(b.pacient,'ca'));
   if(!vs.length){toast('No hi ha visites per exportar');return}
-  const head=['Data','Pacient','Pagat','Tipus de visita','Preu (€)',CN()+' (€)',PN()+' (€)','Forma de pagament','Estat','Origen','Preu manual'];
+  const head=['Data','Pacient','Pagat','Tipus de visita','Preu (€)',CN()+' (€)','Lloguer despatx (€)',PN()+' (€)','Forma de pagament','Estat','Origen','Preu manual'];
   const col=i=>String.fromCharCode(65+i);
   const serial=d=>(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10))-Date.UTC(1899,11,30))/864e5;
   const str=(r,i,v,st=0)=>`<c r="${col(i)}${r}" t="inlineStr"${st?` s="${st}"`:''}><is><t>${xe(v)}</t></is></c>`;
   const num=(r,i,v,st)=>`<c r="${col(i)}${r}" s="${st}"><v>${v}</v></c>`;
   let rows=`<row r="1">${head.map((h,i)=>str(1,i,h,3)).join('')}</row>`;
   vs.forEach((v,k)=>{const r=k+2;const charged=cobrable(v);
-    rows+=`<row r="${r}">${num(r,0,serial(v.data),1)}${str(r,1,v.pacient)}${str(r,2,!charged?'—':v.pagat?'Sí':'No')}${str(r,3,v.origen==='centre'?tipusTxt(v):'Privat')}${num(r,4,v.preu,2)}${num(r,5,v.centre||0,2)}${num(r,6,v.ella,2)}${str(r,7,METODES[v.metode]||'')}${str(r,8,ESTATS[v.estat])}${str(r,9,v.origen==='centre'?CN():'Privat')}${str(r,10,v.manual?'Sí':'')}</row>`;});
+    rows+=`<row r="${r}">${num(r,0,serial(v.data),1)}${str(r,1,v.pacient)}${str(r,2,!charged?'—':v.pagat?'Sí':'No')}${str(r,3,v.origen==='centre'?tipusTxt(v):'Privat')}${num(r,4,v.preu,2)}${num(r,5,v.centre||0,2)}${num(r,6,+v.lloguer||0,2)}${num(r,7,v.ella,2)}${str(r,8,METODES[v.metode]||'')}${str(r,9,ESTATS[v.estat])}${str(r,10,v.origen==='centre'?CN():'Privat')}${str(r,11,v.manual?'Sí':'')}</row>`;});
   const L=vs.length+1,T=L+1;
-  rows+=`<row r="${T}">${str(T,0,'Total',3)}${[4,5,6].map(i=>`<c r="${col(i)}${T}" s="4"><f>SUM(${col(i)}2:${col(i)}${L})</f></c>`).join('')}</row>`;
-  const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${[12,28,8,24,11,11,11,18,22,9,12].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData><autoFilter ref="A1:K${L}"/></worksheet>`;
+  rows+=`<row r="${T}">${str(T,0,'Total',3)}${[4,5,6,7].map(i=>`<c r="${col(i)}${T}" s="4"><f>SUM(${col(i)}2:${col(i)}${L})</f></c>`).join('')}</row>`;
+  const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${[12,28,8,24,11,11,13,11,18,22,9,12].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData><autoFilter ref="A1:L${L}"/></worksheet>`;
   const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00\ &quot;€&quot;"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const sn=xe(sheetName.replace(/[\\\/?*\[\]:]/g,' ').slice(0,31));
   const files=[
     ['[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
     ['_rels/.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sn}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${sn}'!$A$1:$K$${L}</definedName></definedNames></workbook>`],
+    ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sn}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${sn}'!$A$1:$L$${L}</definedName></definedNames></workbook>`],
     ['xl/_rels/workbook.xml.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
     ['xl/worksheets/sheet1.xml',sheet],['xl/styles.xml',styles]];
   window.__lastXlsx=zipStore(files);
