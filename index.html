@@ -142,6 +142,7 @@ button.pill{cursor:pointer}
   <nav class="tabs" id="tabs">
     <a href="#centre" id="tabC">Visites centre</a>
     <a href="#privats">Pacients privats</a>
+    <a href="#centre2" id="tabC2">Visites Centre 2</a>
     <a href="#pendents">Pendents</a>
     <a href="#pacients">Fitxa de pacient</a>
     <a href="#resum">Resum mensual</a>
@@ -172,11 +173,13 @@ const DEFAULTS={
     serieCentre:'C',
     nomApp:'',
     nomCentreApp:'',
+    nomCentre2App:'',
+    irpfCentre2:15,
     prof:{nom:'',nif:'',adreca:'',colegiat:'',email:'',tel:''},
     centre:{nom:'',nif:'',adreca:''},
     mencio:"Operació exempta d'IVA segons l'article 20.Un.3r de la Llei 37/1992, de l'Impost sobre el Valor Afegit (assistència sanitària prestada per professionals de la psicologia)."
   },
-  visits:[], invoices:[], rebudes:[], patients:{}, lastBackup:null
+  visits:[], invoices:[], rebudes:[], centre2:[], patients:{}, lastBackup:null
 };
 
 /* ---------- estat ---------- */
@@ -191,6 +194,7 @@ function migrate(d){
   if(d.settings.tipus.primera) delete d.settings.tipus.primera;
   d.visits.forEach(v=>{if(v.tipus==='primera'){v.tipus='individual';v.primera=true}});
   if(!Array.isArray(d.rebudes)) d.rebudes=[];
+  if(!Array.isArray(d.centre2)) d.centre2=[];
   d.visits.forEach(v=>{if(v.origen!=='centre'&&v.origen!=='privat')v.origen='centre'});
   return d;
 }
@@ -335,6 +339,9 @@ const CNx=()=>(S.settings.nomCentreApp||'').trim();
 const CN=()=>CNx()||'Centre';
 const elC=()=>CNx()||'el centre';
 const delC=()=>{const n=CNx();return n?(/^[aeiouàèéíòóúh]/i.test(n)?"d'":'de ')+n:'del centre'};
+const C2=()=>(S.settings.nomCentre2App||'').trim()||'Centre 2';
+const c2Mes=m=>S.centre2.filter(r=>ym(r.data)===m);
+const c2Tot=rs=>({import:r2(rs.reduce((a,r)=>a+r.import,0)),irpf:r2(rs.reduce((a,r)=>a+r.irpf,0)),net:r2(rs.reduce((a,r)=>a+r.net,0))});
 const alC=()=>{const n=CNx();return n?'a '+n:'al centre'};
 const tipusNom=t=>S.settings.tipus[t]?.nom||t;
 const tipusTxt=v=>tipusNom(v.tipus)+(v.primera?' · 1a visita':'');
@@ -402,18 +409,18 @@ function attachPacientSearch(input,{onPick,showNew=true}={}){
 }
 
 /* ---------- vistes ---------- */
-const VIEWS={centre:()=>viewVisites('centre'),privats:()=>viewVisites('privat'),resum:viewResum,pendents:viewPendents,pacients:viewPacient,factures:viewFactures,config:viewConfig};
+const VIEWS={centre:()=>viewVisites('centre'),privats:()=>viewVisites('privat'),centre2:viewCentre2,resum:viewResum,pendents:viewPendents,pacients:viewPacient,factures:viewFactures,config:viewConfig};
 let editId=null;
 function route(){
   if(LOCKED){viewLock();return}
   const h=(location.hash||'#centre').slice(1);
   const v=VIEWS[h]?h:'centre';
   document.querySelectorAll('#tabs a').forEach(a=>{if(a.getAttribute('href')==='#'+v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
-  $('#tabC').textContent='Visites '+CN(); $('#brandC').textContent=CNx()||'centre';
+  $('#tabC').textContent='Visites '+CN(); $('#tabC2').textContent='Visites '+C2(); $('#brandC').textContent=CNx()||'centre';
   VIEWS[v]();
   backupBanner();
 }
-window.addEventListener('hashchange',()=>{const keep=editId&&S.visits.some(v=>v.id===editId&&('#'+(v.origen==='centre'?'centre':'privats'))===location.hash);if(!keep)editId=null;route()});
+window.addEventListener('hashchange',()=>{if(location.hash!=='#centre2')c2Edit=null;const keep=editId&&S.visits.some(v=>v.id===editId&&('#'+(v.origen==='centre'?'centre':'privats'))===location.hash);if(!keep)editId=null;route()});
 
 /* ===== Pàgines 1 i 2: visites ===== */
 function viewVisites(origen){
@@ -580,6 +587,67 @@ function viewVisites(origen){
 }
 function bindMonth(){ $('#mes')?.addEventListener('change',e=>{ if(e.target.value){curMonth=e.target.value;editId=null;route();} }); }
 
+/* ===== Visites Centre 2: factures mensuals amb retenció d'IRPF ===== */
+let c2Edit=null;
+function viewCentre2(){
+  const any=curMonth.slice(0,4);
+  const list=c2Mes(curMonth).sort((a,b)=>a.data.localeCompare(b.data));
+  const tm=c2Tot(list), ta=c2Tot(S.centre2.filter(r=>r.data.slice(0,4)===any));
+  const ed=c2Edit?S.centre2.find(r=>r.id===c2Edit):null;
+  const pct=ed?ed.irpfPct:(+S.settings.irpfCentre2||0);
+  const def=ed||{data:curMonth===ym(today())?today():curMonth+'-01',nom:'',import:''};
+  $('#main').innerHTML=`
+  <div class="head"><div><h1>Visites ${esc(C2())}</h1>
+    <p>Total de visites del mes segons la factura ${esc(/^[aeiouàèéíòóúh]/i.test(C2())?"d'":'de ')+C2()}. Se'n resta la retenció d'IRPF i queda el net.</p></div>
+    <div class="row" style="align-items:end">${monthInput()}<button class="btn" id="c2-xm">Exporta el mes a Excel</button><button class="btn" id="c2-xa">Exporta l'any ${any}</button></div></div>
+  <div class="kpis">
+    <div class="kpi"><div class="l">Import del mes</div><div class="v">${eur(tm.import)}</div><div class="s">${list.length} factur${list.length===1?'a':'es'}</div></div>
+    <div class="kpi"><div class="l">IRPF retingut</div><div class="v">${eur(tm.irpf)}</div></div>
+    <div class="kpi main"><div class="l">Net del mes</div><div class="v">${eur(tm.net)}</div></div>
+    <div class="kpi"><div class="l">Acumulat ${any}</div><div class="v">${eur(ta.net)}</div><div class="s">import ${eur(ta.import)} · IRPF ${eur(ta.irpf)}</div></div>
+  </div>
+  <form class="panel" id="c2form" autocomplete="off">
+    <h2>${ed?'Edita la factura':'Nova factura'}</h2>
+    <div class="grid">
+      <label>Data<input type="date" id="c2-data" required value="${def.data}"></label>
+      <label>Nom<input id="c2-nom" required value="${esc(def.nom)}" placeholder="Factura novembre"></label>
+      <label>Import (€)<input type="number" step="0.01" min="0" inputmode="decimal" id="c2-imp" required value="${def.import}"></label>
+      <label>IRPF ${pct}% (€)<input id="c2-irpf" disabled></label>
+    </div>
+    <div class="formfoot">
+      <div class="pricebar"><span class="cap">Total net</span><div class="ro" id="c2-net" aria-live="polite"></div></div>
+      <div class="row">${ed?'<button type="button" class="btn" id="c2-cancel">Cancel·la l’edició</button>':''}<button class="btn pri">${ed?'Desa els canvis':'Afegeix la factura'}</button></div>
+    </div>
+  </form>
+  <section><h2>Factures · ${mesNom(curMonth)}</h2>
+  ${list.length?`<div class="tbl"><table><thead><tr><th>Data</th><th>Nom</th><th class="n">Import</th><th class="n">IRPF</th><th class="n">Net</th><th></th></tr></thead><tbody>
+  ${list.map(r=>`<tr><td>${dmy(r.data)}</td><td>${esc(r.nom)}</td><td class="n">${eur(r.import)}</td><td class="n">−${eur(r.irpf)} <span class="muted" style="font-size:12px">(${r.irpfPct}%)</span></td><td class="n"><b>${eur(r.net)}</b></td>
+    <td><div class="row"><button class="btn sm" data-c2e="${r.id}">Edita</button><button class="btn sm danger" data-c2d="${r.id}">Esborra</button></div></td></tr>`).join('')}
+  </tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${eur(tm.import)}</td><td class="n">−${eur(tm.irpf)}</td><td class="n">${eur(tm.net)}</td><td></td></tr></tfoot></table></div>`
+  :`<div class="panel empty">No hi ha cap factura ${esc(/^[aeiouàèéíòóúh]/i.test(C2())?"d'":'de ')+esc(C2())} a ${mesNom(curMonth)}.</div>`}
+  </section>`;
+  const calc=()=>{const imp=r2($('#c2-imp').value),ir=r2(imp*pct/100);$('#c2-irpf').value=eur(ir);$('#c2-net').textContent=eur(imp-ir);return {imp,ir}};
+  calc(); $('#c2-imp').addEventListener('input',calc);
+  bindMonth();
+  $('#c2-cancel')?.addEventListener('click',()=>{c2Edit=null;viewCentre2()});
+  $('#c2-xm').addEventListener('click',()=>exportC2(list,`visites-centre2-${curMonth}.xlsx`,C2()+' '+curMonth));
+  $('#c2-xa').addEventListener('click',()=>exportC2(S.centre2.filter(r=>r.data.slice(0,4)===any),`visites-centre2-${any}.xlsx`,C2()+' '+any));
+  $('#c2form').addEventListener('submit',e=>{
+    e.preventDefault();
+    const {imp,ir}=calc();
+    const r={id:ed?ed.id:uid(),data:$('#c2-data').value,nom:$('#c2-nom').value.trim(),import:imp,irpfPct:pct,irpf:ir,net:r2(imp-ir)};
+    if(!r.data||!r.nom){toast('Cal la data i el nom de la factura');return}
+    if(!(imp>0)){toast("L'import ha de ser més gran que 0");return}
+    if(ed) Object.assign(ed,r); else S.centre2.push(r);
+    curMonth=ym(r.data); c2Edit=null; save(); toast(ed?'Factura actualitzada':'Factura afegida'); viewCentre2(); backupBanner();
+  });
+  $('#main').onclick=e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    if(b.dataset.c2e){c2Edit=b.dataset.c2e;viewCentre2();$('#c2form').scrollIntoView({behavior:'smooth',block:'start'});}
+    else if(b.dataset.c2d){const r=S.centre2.find(x=>x.id===b.dataset.c2d);confirmBox(`Vols esborrar <b>${esc(r.nom)}</b> del ${dmy(r.data)}?`,'Esborra',()=>{S.centre2=S.centre2.filter(x=>x.id!==r.id);if(c2Edit===r.id)c2Edit=null;save();viewCentre2();toast('Factura esborrada')},true);}
+  };
+}
+
 /* ===== Cobraments pendents ===== */
 let fitxaPac='', fitxaMes=null; // null = mes actual per defecte; '' = tots els mesos
 const origenTxt=v=>v.origen==='centre'?CN():'Privat';
@@ -700,6 +768,7 @@ function viewResum(){
   const metodes={};cv.concat(pv).filter(v=>v.pagat).forEach(v=>{const k=v.metode||'';metodes[k]=(metodes[k]||0)+v.preu});
   const rb=rebudesDe(curMonth); const rbTot=r2(rb.reduce((s,r)=>s+r.import,0)); const rbPag=rb.length&&rb.every(r=>r.pagada);
   const pend=r2(sum('total')-sum('pagat'));
+  const c2=c2Tot(c2Mes(curMonth));
   $('#main').innerHTML=`
   <div class="head"><div><h1>Resum de ${mesNom(curMonth)}</h1><p>Visites ${esc(delC())} agrupades per pacient. Inclou cancel·lacions de menys de 24h i absències, que es cobren.</p></div><div class="row">${monthInput()}</div></div>
   <div class="kpis">
@@ -707,7 +776,8 @@ function viewResum(){
     <div class="kpi"><div class="l">A pagar ${esc(alC())}</div><div class="v">${eur(sum('centre'))}</div><div class="s">${!rb.length?'<span class="pill p-mut">Sense factura '+esc(delC())+'</span>':rbPag?'<span class="pill p-ok">Factura pagada</span>':'<span class="pill p-warn">Factura pendent de pagar</span>'}</div></div>
     <div class="kpi"><div class="l">Total pagat pels pacients</div><div class="v">${eur(sum('pagat'))}</div><div class="s">de ${eur(sum('total'))}${pend>0?` · falten ${eur(pend)}`:''}</div></div>
     <div class="kpi"><div class="l">Ingressos privats (nets)</div><div class="v">${eur(priv)}</div><div class="s">${pv.length} visites · ${eur(privBrut)} − lloguer ${eur(privLl)}</div></div>
-    <div class="kpi"><div class="l">Total per a ${esc(PN())}</div><div class="v">${eur(sum('ella')+priv)}</div><div class="s">${esc(CN())} + privats, abans d'impostos</div></div>
+    <div class="kpi"><div class="l">${esc(C2())} (net)</div><div class="v">${eur(c2.net)}</div><div class="s">import ${eur(c2.import)} − IRPF ${eur(c2.irpf)}</div></div>
+    <div class="kpi"><div class="l">Total per a ${esc(PN())}</div><div class="v">${eur(sum('ella')+priv+c2.net)}</div><div class="s">${esc(CN())} + privats + ${esc(C2())} (net de retenció)</div></div>
   </div>
   ${ks.length?`<div class="tbl"><table><thead><tr><th>Pacient</th><th class="n">Visites</th><th class="n">Total</th><th class="n">Pagat</th><th class="n">Pendent</th><th class="n">${esc(CN())}</th><th class="n">${esc(PN())}</th></tr></thead><tbody>
   ${ks.map(p=>{const o=g[p];const pe=r2(o.total-o.pagat);return `<tr><td>${esc(p)}</td><td class="n">${o.n}</td><td class="n">${eur(o.total)}</td><td class="n">${eur(o.pagat)}</td><td class="n">${pe>0?`<span class="pill p-bad">${eur(pe)}</span>`:eur(0)}</td><td class="n">${eur(o.centre)}</td><td class="n">${eur(o.ella)}</td></tr>`}).join('')}
@@ -900,6 +970,11 @@ function viewConfig(){
       <label>NIF / CIF<input id="ce-nif" value="${esc(c.nif)}"></label>
       <label>Adreça<input id="ce-adr" value="${esc(c.adreca)}"></label>
     </div>
+    <h2 style="margin-top:20px">Centre 2</h2>
+    <div class="grid">
+      <label>Nom que es mostra a l'app<input id="c2-app" value="${esc(s.nomCentre2App||'')}" placeholder="Centre 2"></label>
+      <label>Retenció d'IRPF (%)<input type="number" step="0.01" min="0" max="100" inputmode="decimal" id="c2-pct" value="${s.irpfCentre2}"></label>
+    </div>
     <label style="margin-top:12px">Menció d'exempció d'IVA a les factures<textarea id="c-men" rows="2">${esc(s.mencio)}</textarea></label>
     <div class="row end" style="margin-top:12px"><button class="btn pri">Desa la configuració</button></div>
   </form>
@@ -965,7 +1040,8 @@ function viewConfig(){
     }
     s.preuPrivat=r2($('#c-pp').value); s.lloguerPrivat=r2($('#c-ll').value);
     s.seriePacient=$('#c-sp').value.trim()||'F';
-    s.nomApp=$('#p-app').value.trim(); s.nomCentreApp=$('#ce-app').value.trim();
+    s.nomApp=$('#p-app').value.trim(); s.nomCentreApp=$('#ce-app').value.trim(); s.nomCentre2App=$('#c2-app').value.trim();
+    {const x=$('#c2-pct').value.trim(),v=r2(x);if(x===''||v<0||v>100){toast('La retenció d’IRPF ha de ser entre 0 i 100');return} s.irpfCentre2=v;}
     Object.assign(p,{nom:$('#p-nom').value.trim(),nif:$('#p-nif').value.trim(),colegiat:$('#p-col').value.trim(),adreca:$('#p-adr').value.trim(),email:$('#p-em').value.trim(),tel:$('#p-tel').value.trim()});
     Object.assign(c,{nom:$('#ce-nom').value.trim(),nif:$('#ce-nif').value.trim(),adreca:$('#ce-adr').value.trim()});
     s.mencio=$('#c-men').value.trim();
@@ -1010,6 +1086,7 @@ function loadSample(){
   );
   const cp=S.visits.filter(v=>v.origen==='centre'&&ym(v.data)===pm&&cobrable(v)).reduce((a,v)=>a+v.centre,0);
   S.rebudes.push({id:uid(),num:'Exemple-'+pm,data:m+'-02',mes:pm,import:r2(cp),pagada:true,dataPagament:m+'-05'});
+  [[pm,640],[m,520]].forEach(([mm2,imp])=>{const pc=+S.settings.irpfCentre2||0,ir=r2(imp*pc/100);S.centre2.push({id:uid(),data:mm2+'-28',nom:'Exemple · Factura '+mesNom(mm2).split(' ')[0],import:imp,irpfPct:pc,irpf:ir,net:r2(imp-ir)})});
   save(); toast("Dades d'exemple carregades. Les pots esborrar a Configuració."); route();
 }
 
@@ -1064,16 +1141,34 @@ function exportXlsx(visits,fname,sheetName){
   const L=vs.length+1,T=L+1;
   rows+=`<row r="${T}">${str(T,0,'Total',3)}${[4,5,6,7].map(i=>`<c r="${col(i)}${T}" s="4"><f>SUM(${col(i)}2:${col(i)}${L})</f></c>`).join('')}</row>`;
   const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${[12,28,8,24,11,11,13,11,18,22,9,12].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData><autoFilter ref="A1:L${L}"/></worksheet>`;
+  xlsxDeliver(sheet,sheetName,L,'L',fname);
+}
+function xlsxDeliver(sheet,sheetName,L,lastCol,fname){
   const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00\ &quot;€&quot;"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const sn=xe(sheetName.replace(/[\\\/?*\[\]:]/g,' ').slice(0,31));
   const files=[
     ['[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
     ['_rels/.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sn}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${sn}'!$A$1:$L$${L}</definedName></definedNames></workbook>`],
+    ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sn}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${sn}'!$A$1:$${lastCol}$${L}</definedName></definedNames></workbook>`],
     ['xl/_rels/workbook.xml.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
     ['xl/worksheets/sheet1.xml',sheet],['xl/styles.xml',styles]];
   window.__lastXlsx=zipStore(files);
   deliverFile(new Blob([window.__lastXlsx],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),fname);
+}
+function exportC2(recs,fname,sheetName){
+  const rs=[...recs].sort((a,b)=>a.data.localeCompare(b.data));
+  if(!rs.length){toast('No hi ha factures per exportar');return}
+  const head=['Data','Nom','Import (€)','IRPF (%)','IRPF (€)','Net (€)'];
+  const col=i=>String.fromCharCode(65+i);
+  const serial=d=>(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10))-Date.UTC(1899,11,30))/864e5;
+  const str=(r,i,v,st=0)=>`<c r="${col(i)}${r}" t="inlineStr"${st?` s="${st}"`:''}><is><t>${xe(v)}</t></is></c>`;
+  const num=(r,i,v,st)=>`<c r="${col(i)}${r}"${st?` s="${st}"`:''}><v>${v}</v></c>`;
+  let rows=`<row r="1">${head.map((h,i)=>str(1,i,h,3)).join('')}</row>`;
+  rs.forEach((x,k)=>{const r=k+2;rows+=`<row r="${r}">${num(r,0,serial(x.data),1)}${str(r,1,x.nom)}${num(r,2,x.import,2)}${num(r,3,x.irpfPct,0)}${num(r,4,x.irpf,2)}${num(r,5,x.net,2)}</row>`});
+  const L=rs.length+1,T=L+1;
+  rows+=`<row r="${T}">${str(T,0,'Total',3)}${[2,4,5].map(i=>`<c r="${col(i)}${T}" s="4"><f>SUM(${col(i)}2:${col(i)}${L})</f></c>`).join('')}</row>`;
+  const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${[12,30,12,9,12,12].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData><autoFilter ref="A1:F${L}"/></worksheet>`;
+  xlsxDeliver(sheet,sheetName,L,'F',fname);
 }
 function backupBanner(){
   if(S.visits.length&&!ENC.key&&location.hash!=='#config') $('#main').insertAdjacentHTML('afterbegin',`<p class="note row" style="justify-content:space-between"><span><b>Les dades no tenen contrasenya.</b> Qualsevol persona amb accés a ${IOS?'l\u2019iPad':'aquest ordinador'} pot veure-les.</span><a class="btn sm" href="#config">Posa una contrasenya</a></p>`);
